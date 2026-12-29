@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="pl" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>King of Rhythm - Sceniczna Podróż</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js do generowania muzyki i efektów dźwiękowych (bez zewnętrznych plików audio) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Ikony Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Czcionka Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+    
+    <script>
+        // Konfiguracja Tailwind dla trybu ciemnego
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Orbitron', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Niestandardowe style dla gry i animacji */
+        body {
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        .btn-glow {
+            box-shadow: 0 0 15px rgba(234, 179, 8, 0.5);
+            transition: all 0.15s ease;
+        }
+        .btn-glow:active {
+            transform: scale(0.95);
+            box-shadow: 0 0 25px rgba(234, 179, 8, 0.9);
+        }
+        .lane-btn {
+            transition: transform 0.08s ease, background-color 0.08s ease, box-shadow 0.08s ease;
+        }
+        .lane-btn.active {
+            transform: scale(0.92);
+            filter: brightness(1.3);
+        }
+        /* Animacja tła w trybie ciemnym i jasnym */
+        .stage-bg-dark {
+            background: radial-gradient(circle at 50% 0%, #3b0764 0%, #09090b 65%, #000000 100%);
+        }
+        .stage-bg-light {
+            background: radial-gradient(circle at 50% 0%, #fef08a 0%, #f3f4f6 65%, #e5e7eb 100%);
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col justify-between stage-bg-dark text-zinc-100 transition-colors duration-300" id="bodyRoot">
+
+    <!-- Górny pasek narzędzi (HUD) -->
+    <header class="w-full px-4 py-3 flex items-center justify-between bg-black/30 dark:bg-black/50 backdrop-blur-md border-b border-zinc-300/20 dark:border-zinc-700/50 z-20 shrink-0">
+        <div class="flex items-center gap-3">
+            <!-- Ikona kapelusza / sceniczna SVG -->
+            <div class="w-9 h-9 rounded-full bg-gradient-to-tr from-yellow-500 to-amber-300 flex items-center justify-center shadow-lg">
+                <i class="fa-solid fa-crown text-zinc-900 text-lg"></i>
+            </div>
+            <div>
+                <h1 class="font-display font-black text-sm sm:text-base tracking-wider leading-none text-amber-400">KING OF RHYTHM</h1>
+                <span class="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 font-medium" id="stageLabel">Faza: Narodziny Gwiazdy</span>
+            </div>
+        </div>
+
+        <!-- Liczniki i przełączniki -->
+        <div class="flex items-center gap-2 sm:gap-4">
+            <div class="hidden sm:flex items-center gap-4 mr-2">
+                <div class="text-right">
+                    <div class="text-[10px] uppercase tracking-wider text-zinc-400">Wynik</div>
+                    <div class="font-display font-bold text-lg text-amber-400 leading-none" id="scoreDisplay">0</div>
+                </div>
+                <div class="text-right">
+                    <div class="text-[10px] uppercase tracking-wider text-zinc-400">Combo</div>
+                    <div class="font-display font-bold text-lg text-purple-400 leading-none" id="comboDisplay">0x</div>
+                </div>
+            </div>
+
+            <!-- Przycisk muzyki -->
+            <button id="musicToggleBtn" title="Włącz/Wyłącz muzykę" class="p-2.5 rounded-xl bg-zinc-200/80 dark:bg-zinc-800/80 hover:bg-amber-500/20 border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 transition">
+                <i class="fa-solid fa-volume-high" id="musicIcon"></i>
+            </button>
+
+            <!-- Przycisk trybu ciemnego/jasnego -->
+            <button id="themeToggleBtn" title="Zmień motyw" class="p-2.5 rounded-xl bg-zinc-200/80 dark:bg-zinc-800/80 hover:bg-amber-500/20 border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 transition">
+                <i class="fa-solid fa-moon" id="themeIcon"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Mobilny pasek wyniku (widoczny tylko na małych ekranach) -->
+    <div class="flex sm:hidden items-center justify-around py-1.5 bg-black/20 dark:bg-black/40 border-b border-zinc-300/10 dark:border-zinc-800 text-xs z-10 shrink-0">
+        <div>Wynik: <span class="font-display font-bold text-amber-400" id="scoreDisplayMobile">0</span></div>
+        <div>Combo: <span class="font-display font-bold text-purple-400" id="comboDisplayMobile">0x</span></div>
+        <div>Życia: <span class="font-bold text-rose-500" id="livesDisplayMobile">❤️❤️❤️</span></div>
+    </div>
+
+    <!-- Główny obszar gry (Canvas) -->
+    <main class="relative flex-1 w-full max-w-2xl mx-auto flex flex-col overflow-hidden">
+        <!-- Canvas gry -->
+        <canvas id="gameCanvas" class="flex-1 w-full h-full"></canvas>
+
+        <!-- Komunikat trafienia (Idealnie / Dobrze / Pudło) -->
+        <div id="feedbackText" class="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 font-display font-black text-2xl sm:text-4xl tracking-widest opacity-0 transition-all duration-150 drop-shadow-[0_4px_10px_rgba(0,0,0,0.8)]">
+            PERFECT!
+        </div>
+
+        <!-- Pasek żyć dla desktopa -->
+        <div class="hidden sm:flex absolute top-4 right-4 items-center gap-1.5 bg-black/40 px-3 py-1.5 rounded-full backdrop-blur-sm border border-zinc-700/50 text-sm" id="livesDisplayDesktop">
+            <i class="fa-solid fa-heart text-rose-500"></i>
+            <i class="fa-solid fa-heart text-rose-500"></i>
+            <i class="fa-solid fa-heart text-rose-500"></i>
+        </div>
+
+        <!-- Nakładka startowa / menu -->
+        <div id="startOverlay" class="absolute inset-0 flex flex-col items-center justify-center bg-black/75 backdrop-blur-md p-6 text-center z-30">
+            <div class="w-20 h-20 mb-4 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-500 to-purple-600 flex items-center justify-center shadow-2xl animate-pulse">
+                <i class="fa-solid fa-music text-4xl text-white"></i>
+            </div>
+            <h2 class="font-display font-black text-3xl sm:text-4xl text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-400 to-purple-400 mb-2">
+                KING OF RHYTHM
+            </h2>
+            <p class="text-zinc-300 text-sm sm:text-base max-w-md mb-6 leading-relaxed">
+                Wkrocz na wielką scenę i poczuj rytm! Uderzaj w padające nuty w odpowiednim momencie, aby zdobywać punkty, podtrzymywać combo i przechodzić przez kolejne etapy legendarnej kariery muzycznej.
+            </p>
+            <div class="flex flex-wrap justify-center gap-2 text-xs text-zinc-400 mb-6">
+                <span class="px-2.5 py-1 rounded-lg bg-zinc-800 border border-zinc-700"><kbd class="text-amber-400 font-bold">A</kbd> / <kbd class="text-amber-400 font-bold">S</kbd> / <kbd class="text-amber-400 font-bold">D</kbd> / <kbd class="text-amber-400 font-bold">F</kbd> na PC</span>
+                <span class="px-2.5 py-1 rounded-lg bg-zinc-800 border border-zinc-700">Dotknij przycisków na ekranie telefonu</span>
+            </div>
+            <button id="startBtn" class="btn-glow px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-zinc-950 font-display font-black text-lg tracking-wider cursor-pointer">
+                <i class="fa-solid fa-play mr-2"></i> ROZPOCZNIJ KONCERT
+            </button>
+        </div>
+
+        <!-- Nakładka końca gry (Game Over) -->
+        <div id="gameOverOverlay" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md p-6 text-center z-30">
+            <h2 class="font-display font-black text-3xl text-rose-500 mb-2">KONIEC WYSTĘPU</h2>
+            <p class="text-zinc-300 text-sm mb-4">Publiczność dziękuje za niesamowity pokaz!</p>
+            <div class="bg-zinc-900/90 border border-zinc-700 rounded-2xl p-5 w-full max-w-xs mb-6 space-y-2">
+                <div class="flex justify-between text-sm">
+                    <span class="text-zinc-400">Twój wynik:</span>
+                    <span class="font-display font-bold text-amber-400" id="finalScore">0</span>
+                </div>
+                <div class="flex justify-between text-sm">
+                    <span class="text-zinc-400">Najwyższe combo:</span>
+                    <span class="font-display font-bold text-purple-400" id="finalCombo">0x</span>
+                </div>
+                <div class="flex justify-between text-sm">
+                    <span class="text-zinc-400">Osiągnięty etap:</span>
+                    <span class="font-bold text-zinc-100" id="finalStage">-</span>
+                </div>
+            </div>
+            <button id="restartBtn" class="btn-glow px-8 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-zinc-950 font-display font-black text-base tracking-wider cursor-pointer">
+                <i class="fa-solid fa-rotate-right mr-2"></i> ZAGRAJ PONOWNIE
+            </button>
+        </div>
+    </main>
+
+    <!-- Przyciski dotykowe / kontrolki ścieżek poza canvasem -->
+    <div class="w-full max-w-2xl mx-auto px-3 pt-2 pb-2 grid grid-cols-4 gap-2 sm:gap-3 z-20 shrink-0">
+        <button data-lane="0" class="lane-btn h-14 sm:h-16 rounded-2xl bg-gradient-to-b from-amber-400/90 to-amber-600/90 border-2 border-amber-200/60 shadow-lg flex flex-col items-center justify-center text-zinc-950 font-display font-black cursor-pointer">
+            <i class="fa-solid fa-star text-base sm:text-lg"></i>
+            <span class="text-[10px] hidden sm:inline mt-0.5 opacity-80">A</span>
+        </button>
+        <button data-lane="1" class="lane-btn h-14 sm:h-16 rounded-2xl bg-gradient-to-b from-purple-400/90 to-purple-600/90 border-2 border-purple-200/60 shadow-lg flex flex-col items-center justify-center text-white font-display font-black cursor-pointer">
+            <i class="fa-solid fa-bolt text-base sm:text-lg"></i>
+            <span class="text-[10px] hidden sm:inline mt-0.5 opacity-80">S</span>
+        </button>
+        <button data-lane="2" class="lane-btn h-14 sm:h-16 rounded-2xl bg-gradient-to-b from-cyan-400/90 to-cyan-600/90 border-2 border-cyan-200/60 shadow-lg flex flex-col items-center justify-center text-zinc-950 font-display font-black cursor-pointer">
+            <i class="fa-solid fa-music text-base sm:text-lg"></i>
+            <span class="text-[10px] hidden sm:inline mt-0.5 opacity-80">D</span>
+        </button>
+        <button data-lane="3" class="lane-btn h-14 sm:h-16 rounded-2xl bg-gradient-to-b from-rose-400/90 to-rose-600/90 border-2 border-rose-200/60 shadow-lg flex flex-col items-center justify-center text-white font-display font-black cursor-pointer">
+            <i class="fa-solid fa-fire text-base sm:text-lg"></i>
+            <span class="text-[10px] hidden sm:inline mt-0.5 opacity-80">F</span>
+        </button>
+    </div>
+
+    <!-- Stopka z informacjami o autorze -->
+    <footer class="w-full py-2 px-4 text-center text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 bg-black/20 dark:bg-black/40 border-t border-zinc-300/10 dark:border-zinc-800/80 z-20 shrink-0">
+        Autor: <span class="font-semibold text-zinc-800 dark:text-zinc-200">Damian Kita</span> &bull; 
+        <a href="https://linktr.ee/kitadamian" target="_blank" rel="noopener noreferrer" class="text-amber-500 hover:text-amber-400 underline transition">
+            https://linktr.ee/kitadamian
+        </a>
+    </footer>
+
+    <script>
+        /**
+         * =====================================================================
+         * INICJALIZACJA AUDIO (Tone.js) - Muzyka w tle i efekty dźwiękowe
+         * =====================================================================
+         */
+        let musicEnabled = true;
+        let audioInitialized = false;
+        let bassSynth, kickSynth, hihatSynth, sfxSynth, musicLoop;
+
+        function initAudio() {
+            if (audioInitialized) return;
+            try {
+                // Basowy syntezator w klimacie pop/funk
+                bassSynth = new Tone.MonoSynth({
+                    oscillator: { type: "sawtooth" },
+                    envelope: { attack: 0.02, decay: 0.2, sustain: 0.2, release: 0.2 },
+                    filterEnvelope: { attack: 0.01, decay: 0.15, sustain: 0.1, baseFrequency: 180, octaves: 2.5 }
+                }).toDestination();
+                bassSynth.volume.value = -10;
+
+                // Stopa perkusyjna (kick)
+                kickSynth = new Tone.MembraneSynth({
+                    pitchDecay: 0.05,
+                    octaves: 5,
+                    envelope: { attack: 0.001, decay: 0.25, sustain: 0.01, release: 0.2 }
+                }).toDestination();
+                kickSynth.volume.value = -6;
+
+                // Hi-hat (szum)
+                hihatSynth = new Tone.NoiseSynth({
+                    noise: { type: "white" },
+                    envelope: { attack: 0.001, decay: 0.04, sustain: 0 }
+                }).toDestination();
+                hihatSynth.volume.value = -20;
+
+                // Efekty dźwiękowe trafień
+                sfxSynth = new Tone.PolySynth(Tone.Synth).toDestination();
+                sfxSynth.volume.value = -8;
+
+                // Progresja basowa w stylu funk/pop (116 BPM)
+                const bassLine = ["E2", null, "E2", "G2", "A2", null, "B2", "A2"];
+                let step = 0;
+
+                Tone.Transport.bpm.value = 116;
+                musicLoop = new Tone.Loop((time) => {
+                    if (!musicEnabled || !isGameRunning) return;
+
+                    // Kick na 0, 2, 4, 6
+                    if (step % 2 === 0) {
+                        kickSynth.triggerAttackRelease("C1", "8n", time);
+                    }
+                    // Hi-hat na nieparzyste
+                    if (step % 2 === 1) {
+                        hihatSynth.triggerAttackRelease("16n", time);
+                    }
+                    // Linia basu
+                    const note = bassLine[step % bassLine.length];
+                    if (note) {
+                        bassSynth.triggerAttackRelease(note, "8n", time);
+                    }
+                    step++;
+                }, "8n");
+
+                musicLoop.start(0);
+                audioInitialized = true;
+            } catch (e) {
+                console.warn("Błąd inicjalizacji audio:", e);
+            }
+        }
+
+        function playHitSfx(type) {
+            if (!musicEnabled || !sfxSynth) return;
+            try {
+                if (type === "perfect") {
+                    sfxSynth.triggerAttackRelease(["E5", "G#5", "B5"], "16n");
+                } else if (type === "good") {
+                    sfxSynth.triggerAttackRelease(["E5", "B5"], "16n");
+                } else if (type === "miss") {
+                    sfxSynth.triggerAttackRelease("A2", "8n");
+                }
+            } catch (e) {}
+        }
+
+        /**
+         * =====================================================================
+         * ZMIENNE STANU GRY I ELEMENTY DOM
+         * =====================================================================
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const bodyRoot = document.getElementById('bodyRoot');
+
+        const startOverlay = document.getElementById('startOverlay');
+        const gameOverOverlay = document.getElementById('gameOverOverlay');
+        const startBtn = document.getElementById('startBtn');
+        const restartBtn = document.getElementById('restartBtn');
+        const musicToggleBtn = document.getElementById('musicToggleBtn');
+        const musicIcon = document.getElementById('musicIcon');
+        const themeToggleBtn = document.getElementById('themeToggleBtn');
+        const themeIcon = document.getElementById('themeIcon');
+        const feedbackText = document.getElementById('feedbackText');
+
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const comboDisplay = document.getElementById('comboDisplay');
+        const scoreDisplayMobile = document.getElementById('scoreDisplayMobile');
+        const comboDisplayMobile = document.getElementById('comboDisplayMobile');
+        const livesDisplayMobile = document.getElementById('livesDisplayMobile');
+        const livesDisplayDesktop = document.getElementById('livesDisplayDesktop');
+        const stageLabel = document.getElementById('stageLabel');
+
+        const finalScore = document.getElementById('finalScore');
+        const finalCombo = document.getElementById('finalCombo');
+        const finalStage = document.getElementById('finalStage');
+
+        let isGameRunning = false;
+        let score = 0;
+        let combo = 0;
+        let maxCombo = 0;
+        let lives = 3;
+        let notes = [];
+        let particles = [];
+        let spawnTimer = 0;
+        let noteSpeed = 240; // px/s
+        let lastTime = 0;
+        let animationFrameId = null;
+
+        const laneColors = ['#fbbf24', '#a855f7', '#06b6d4', '#f43f5e']; // Amber, Purple, Cyan, Rose
+        const stages = [
+            { minScore: 0, name: "Narodziny Gwiazdy", speed: 250, spawnRate: 0.72 },
+            { minScore: 1000, name: "Król Parkietu", speed: 320, spawnRate: 0.58 },
+            { minScore: 2500, name: "Światowe Tournée", speed: 390, spawnRate: 0.46 },
+            { minScore: 5000, name: "Legenda Sceny", speed: 460, spawnRate: 0.36 }
+        ];
+        let currentStage = stages[0];
+
+        /**
+         * =====================================================================
+         * RESPONSYWNY CANVAS
+         * =====================================================================
+         */
+        function resizeCanvas() {
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        /**
+         * =====================================================================
+         * MOTYW (TRYB CIEMNY / JASNY) I MUZYKA
+         * =====================================================================
+         */
+        themeToggleBtn.addEventListener('click', () => {
+            const isDark = document.documentElement.classList.toggle('dark');
+            if (isDark) {
+                bodyRoot.classList.remove('stage-bg-light', 'text-zinc-900');
+                bodyRoot.classList.add('stage-bg-dark', 'text-zinc-100');
+                themeIcon.className = 'fa-solid fa-moon';
+            } else {
+                bodyRoot.classList.remove('stage-bg-dark', 'text-zinc-100');
+                bodyRoot.classList.add('stage-bg-light', 'text-zinc-900');
+                themeIcon.className = 'fa-solid fa-sun text-amber-500';
+            }
+        });
+
+        musicToggleBtn.addEventListener('click', () => {
+            musicEnabled = !musicEnabled;
+            musicIcon.className = musicEnabled ? 'fa-solid fa-volume-high' : 'fa-solid fa-volume-xmark text-rose-500';
+        });
+
+        /**
+         * =====================================================================
+         * LOGIKA GRY
+         * =====================================================================
+         */
+        function updateUI() {
+            scoreDisplay.textContent = score;
+            comboDisplay.textContent = combo + 'x';
+            scoreDisplayMobile.textContent = score;
+            comboDisplayMobile.textContent = combo + 'x';
+
+            // Aktualizacja żyć
+            const heartsStr = '❤️'.repeat(Math.max(0, lives));
+            livesDisplayMobile.textContent = heartsStr || '💔';
+            livesDisplayDesktop.innerHTML = Array(3).fill(0).map((_, i) =>
+                `<i class="fa-solid fa-heart ${i < lives ? 'text-rose-500' : 'text-zinc-600'}"></i>`
+            ).join('');
+
+            // Aktualizacja etapu
+            for (let i = stages.length - 1; i >= 0; i--) {
+                if (score >= stages[i].minScore) {
+                    currentStage = stages[i];
+                    break;
+                }
+            }
+            stageLabel.textContent = `Faza: ${currentStage.name}`;
+            noteSpeed = currentStage.speed;
+        }
+
+        function showFeedback(text, colorClass) {
+            feedbackText.textContent = text;
+            feedbackText.className = `pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 font-display font-black text-2xl sm:text-4xl tracking-widest transition-all duration-150 drop-shadow-[0_4px_10px_rgba(0,0,0,0.8)] opacity-100 scale-110 ${colorClass}`;
+            setTimeout(() => {
+                feedbackText.classList.remove('opacity-100', 'scale-110');
+                feedbackText.classList.add('opacity-0', 'scale-95');
+            }, 350);
+        }
+
+        function spawnParticles(x, y, color) {
+            for (let i = 0; i < 12; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 60 + Math.random() * 140;
+                particles.push({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    life: 0.4 + Math.random() * 0.25,
+                    maxLife: 0.65,
+                    color,
+                    size: 3 + Math.random() * 4
+                });
+            }
+        }
+
+        function startGame() {
+            initAudio();
+            if (Tone.context.state !== 'running') {
+                Tone.start();
+            }
+            if (Tone.Transport.state !== 'started') {
+                Tone.Transport.start();
+            }
+
+            isGameRunning = true;
+            score = 0;
+            combo = 0;
+            maxCombo = 0;
+            lives = 3;
+            notes = [];
+            particles = [];
+            spawnTimer = 0;
+            currentStage = stages[0];
+            updateUI();
+
+            startOverlay.classList.add('hidden');
+            gameOverOverlay.classList.add('hidden');
+            lastTime = performance.now();
+            if (!animationFrameId) {
+                animationFrameId = requestAnimationFrame(gameLoop);
+            }
+        }
+
+        function endGame() {
+            isGameRunning = false;
+            finalScore.textContent = score;
+            finalCombo.textContent = maxCombo + 'x';
+            finalStage.textContent = currentStage.name;
+            gameOverOverlay.classList.remove('hidden');
+            playHitSfx("miss");
+        }
+
+        function handleLaneHit(laneIndex) {
+            if (!isGameRunning) return;
+
+            const btn = document.querySelector(`.lane-btn[data-lane="${laneIndex}"]`);
+            if (btn) {
+                btn.classList.add('active');
+                setTimeout(() => btn.classList.remove('active'), 100);
+            }
+
+            const width = canvas.width / window.devicePixelRatio;
+            const height = canvas.height / window.devicePixelRatio;
+            const hitLineY = height - 45;
+            const laneWidth = width / 4;
+
+            // Szukanie najbliższej nuty w tej ścieżce
+            let bestNoteIndex = -1;
+            let minDist = Infinity;
+
+            for (let i = 0; i < notes.length; i++) {
+                const n = notes[i];
+                if (n.lane === laneIndex) {
+                    const dist = Math.abs(n.y - hitLineY);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        bestNoteIndex = i;
+                    }
+                }
+            }
+
+            if (bestNoteIndex !== -1 && minDist <= 55) {
+                const hitNote = notes[bestNoteIndex];
+                notes.splice(bestNoteIndex, 1);
+
+                const px = laneIndex * laneWidth + laneWidth / 2;
+                spawnParticles(px, hitLineY, laneColors[laneIndex]);
+
+                combo++;
+                if (combo > maxCombo) maxCombo = combo;
+
+                if (minDist <= 26) {
+                    score += 100 + combo * 10;
+                    showFeedback("PERFECT!", "text-amber-400");
+                    playHitSfx("perfect");
+                } else {
+                    score += 50 + combo * 5;
+                    showFeedback("DOBRZE!", "text-cyan-400");
+                    playHitSfx("good");
+                }
+                updateUI();
+            } else {
+                // Pudło przy pustym kliknięciu
+                combo = 0;
+                showFeedback("PUDŁO!", "text-rose-500");
+                updateUI();
+            }
+        }
+
+        /**
+         * =====================================================================
+         * PĘTLA RENDEROWANIA (GAME LOOP)
+         * =====================================================================
+         */
+        function gameLoop(now) {
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            const width = canvas.width / window.devicePixelRatio;
+            const height = canvas.height / window.devicePixelRatio;
+            const laneWidth = width / 4;
+            const hitLineY = height - 45;
+
+            ctx.clearRect(0, 0, width, height);
+
+            // Rysowanie linii podziału ścieżek
+            const isDark = document.documentElement.classList.contains('dark');
+            ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+            ctx.lineWidth = 2;
+            for (let i = 1; i < 4; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * laneWidth, 0);
+                ctx.lineTo(i * laneWidth, height);
+                ctx.stroke();
+            }
+
+            // Rysowanie strefy trafienia (linia sceniczna)
+            ctx.strokeStyle = isDark ? 'rgba(251, 191, 36, 0.5)' : 'rgba(217, 119, 6, 0.6)';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(0, hitLineY);
+            ctx.lineTo(width, hitLineY);
+            ctx.stroke();
+
+            // Okręgi docelowe na każdej ścieżce
+            for (let i = 0; i < 4; i++) {
+                const cx = i * laneWidth + laneWidth / 2;
+                ctx.beginPath();
+                ctx.arc(cx, hitLineY, 20, 0, Math.PI * 2);
+                ctx.strokeStyle = laneColors[i] + '80';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+            }
+
+            if (isGameRunning) {
+                // Generowanie nowych nut
+                spawnTimer -= dt;
+                if (spawnTimer <= 0) {
+                    const randomLane = Math.floor(Math.random() * 4);
+                    notes.push({ lane: randomLane, y: -25 });
+                    spawnTimer = currentStage.spawnRate;
+                }
+
+                // Aktualizacja i rysowanie nut
+                for (let i = notes.length - 1; i >= 0; i--) {
+                    const n = notes[i];
+                    n.y += noteSpeed * dt;
+
+                    const cx = n.lane * laneWidth + laneWidth / 2;
+
+                    // Poświata nuty
+                    ctx.save();
+                    ctx.shadowColor = laneColors[n.lane];
+                    ctx.shadowBlur = 15;
+                    ctx.fillStyle = laneColors[n.lane];
+                    ctx.beginPath();
+                    ctx.arc(cx, n.y, 18, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Wewnętrzny biały blask
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.arc(cx - 5, n.y - 5, 5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+
+                    // Sprawdzenie przeoczonej nuty
+                    if (n.y > height + 10) {
+                        notes.splice(i, 1);
+                        lives--;
+                        combo = 0;
+                        showFeedback("STRATA!", "text-rose-500");
+                        playHitSfx("miss");
+                        updateUI();
+                        if (lives <= 0) {
+                            endGame();
+                        }
+                    }
+                }
+            }
+
+            // Aktualizacja i rysowanie cząsteczek (efekt trafienia)
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                    continue;
+                }
+                ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        /**
+         * =====================================================================
+         * OBSŁUGA ZDARZEŃ (Mysz, Dotyk, Klawiatura)
+         * =====================================================================
+         */
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+
+        // Przyciski dotykowe pod canvasem
+        document.querySelectorAll('.lane-btn').forEach(btn => {
+            btn.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                const lane = parseInt(btn.getAttribute('data-lane'), 10);
+                handleLaneHit(lane);
+            });
+        });
+
+        // Bezpośrednie kliknięcie w canvas
+        canvas.addEventListener('pointerdown', (e) => {
+            if (!isGameRunning) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const lane = Math.min(3, Math.max(0, Math.floor((x / rect.width) * 4)));
+            handleLaneHit(lane);
+        });
+
+        // Klawiatura dla komputerów (A, S, D, F lub strzałki)
+        window.addEventListener('keydown', (e) => {
+            if (e.repeat) return;
+            const key = e.key.toLowerCase();
+            if (key === 'a' || key === 'arrowleft') handleLaneHit(0);
+            else if (key === 's' || key === 'arrowdown') handleLaneHit(1);
+            else if (key === 'd' || key === 'arrowup') handleLaneHit(2);
+            else if (key === 'f' || key === 'arrowright') handleLaneHit(3);
+        });
+
+        // Inicjalizacja po załadowaniu okna
+        window.onload = function() {
+            resizeCanvas();
+            updateUI();
+            lastTime = performance.now();
+            animationFrameId = requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
